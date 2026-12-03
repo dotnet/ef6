@@ -769,33 +769,53 @@ namespace FunctionalTests
                     c => c.BaseData,
                     new ColumnAttribute { TypeName = "nvarchar" });
 
-                using (var context = new NvarcharContext())
+                var connectionString = SimpleConnectionString(
+                    "NvarcharContext_" + Guid.NewGuid().ToString("N"));
+
+                try
                 {
-                    context.CustomOnModelCreating = modelBuilder =>
+                    using (var context = new NvarcharContext(connectionString))
                     {
-                        modelBuilder.Entity<TNAttrBase>();
+                        context.CustomOnModelCreating = modelBuilder =>
+                        {
+                            modelBuilder.Entity<TNAttrBase>();
 
-                        var databaseMapping = BuildMapping(modelBuilder);
-                        databaseMapping.AssertValid();
+                            var databaseMapping = BuildMapping(modelBuilder);
+                            databaseMapping.AssertValid();
 
-                        databaseMapping.Assert<TNAttrBase>(x => x.BaseData)
-                            .DbEqual("nvarchar", c => c.TypeName)
-                            .DbEqual(4000, f => f.MaxLength)
-                            .DbEqual(false, f => f.IsMaxLength);
-                    };
+                            databaseMapping.Assert<TNAttrBase>(x => x.BaseData)
+                                .DbEqual("nvarchar", c => c.TypeName)
+                                .DbEqual(4000, f => f.MaxLength)
+                                .DbEqual(false, f => f.IsMaxLength);
+                        };
 
-                    context.Database.CreateIfNotExists();
+                        context.Database.CreateIfNotExists();
 
-                    var column = GetInfoContext(context).Columns.Single(c => c.Name == "BaseData");
+                        var column = GetInfoContext(context).Columns.Single(c => c.Name == "BaseData");
 
-                    Assert.Equal("nvarchar", column.Type);
-                    Assert.Equal(4000, column.MaxLength);
+                        Assert.Equal("nvarchar", column.Type);
+                        Assert.Equal(4000, column.MaxLength);
+                    }
+                }
+                finally
+                {
+                    using (var context = new NvarcharContext(connectionString))
+                    {
+                        if (context.Database.Exists())
+                        {
+                            context.Database.Delete();
+                        }
+                    }
                 }
             }
         }
 
         public class NvarcharContext : EmptyContext
         {
+            public NvarcharContext(string nameOrConnectionString)
+                : base(nameOrConnectionString)
+            {
+            }
         }
 
         [Fact]
