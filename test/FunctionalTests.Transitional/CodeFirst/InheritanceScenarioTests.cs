@@ -1989,30 +1989,45 @@ namespace FunctionalTests
         [Fact] // CodePlex 1964
         public void Subclasses_that_map_different_FKs_to_same_column_using_TPH_can_roundtrip()
         {
-            using (var context = new Context1964())
+            var connectionString = SimpleConnectionString("Context1964_" + Guid.NewGuid().ToString("N"));
+
+            try
             {
-                context.Database.Delete();
+                using (var context = new Context1964(connectionString))
+                {
+                    context.UserTags.Add(new UserTag1964 { User = new User1964 { SomeData = "UserData" }, SomeData = "UserTagData" });
+                    context.MovieTags.Add(new MovieTag1964 { Movie = new Movie1964 { SomeData = "MovieData" }, SomeData = "MovieTagData" });
 
-                context.UserTags.Add(new UserTag1964 { User = new User1964 { SomeData = "UserData" }, SomeData = "UserTagData" });
-                context.MovieTags.Add(new MovieTag1964 { Movie = new Movie1964 { SomeData = "MovieData" }, SomeData = "MovieTagData" });
+                    context.SaveChanges();
+                }
 
-                context.SaveChanges();
+                using (var context = new Context1964(connectionString))
+                {
+                    var userTag = context.UserTags.Single();
+                    var movieTag = context.MovieTags.Single();
+
+                    Assert.Equal("UserTagData", userTag.SomeData);
+                    Assert.Equal("UserData", userTag.User.SomeData);
+                    Assert.Equal("MovieTagData", movieTag.SomeData);
+                    Assert.Equal("MovieData", movieTag.Movie.SomeData);
+                }
             }
-
-            using (var context = new Context1964())
+            finally
             {
-                var userTag = context.UserTags.Single();
-                var movieTag = context.MovieTags.Single();
-
-                Assert.Equal("UserTagData", userTag.SomeData);
-                Assert.Equal("UserData", userTag.User.SomeData);
-                Assert.Equal("MovieTagData", movieTag.SomeData);
-                Assert.Equal("MovieData", movieTag.Movie.SomeData);
+                using (var context = new Context1964(connectionString))
+                {
+                    context.Database.Delete();
+                }
             }
         }
 
         public class Context1964 : DbContext
         {
+            public Context1964(string nameOrConnectionString)
+                : base(nameOrConnectionString)
+            {
+            }
+
             public DbSet<User1964> Users { get; set; }
             public DbSet<Movie1964> Movies { get; set; }
             public DbSet<UserTag1964> UserTags { get; set; }
