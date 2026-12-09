@@ -2014,9 +2014,12 @@ namespace FunctionalTests
             }
             finally
             {
-                using (var context = new Context1964(connectionString))
+using (var context = new Context1964(connectionString))
                 {
-                    context.Database.Delete();
+                    if (context.Database.Exists())
+                    {
+                        context.Database.Delete();
+                    }
                 }
             }
         }
