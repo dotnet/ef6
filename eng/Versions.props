@@ -28,6 +28,7 @@
     <SystemDataSqlClientVersion>4.8.6</SystemDataSqlClientVersion>
     <!-- Transitive dependency of Microsoft.Data.SqlClient. -->
     <SystemSecurityCryptographyPkcsVersion>9.0.21</SystemSecurityCryptographyPkcsVersion>
+    <MicrosoftIdentityModelProtocolsOpenIdConnectVersion>7.7.3</MicrosoftIdentityModelProtocolsOpenIdConnectVersion>
     <MicrosoftDataSqlClientVersion>6.1.4</MicrosoftDataSqlClientVersion>
   </PropertyGroup>
 </Project>
