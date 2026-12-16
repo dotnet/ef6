@@ -17,6 +17,7 @@
   <ItemGroup>
     <NuspecProperty Include="Configuration=$(Configuration)" />
     <NuSpecProperty Include="MicrosoftDataSqlClientVersion=$(MicrosoftDataSqlClientVersion)" />
+    <NuSpecProperty Include="MicrosoftIdentityModelProtocolsOpenIdConnectVersion=$(MicrosoftIdentityModelProtocolsOpenIdConnectVersion)" />
     <NuSpecProperty Include="SystemSecurityCryptographyPkcsVersion=$(SystemSecurityCryptographyPkcsVersion)" />
     <NuspecProperty Include="NeutralLanguage=$(NeutralLanguage)" />
     <NuspecProperty Include="MicrosoftSqlServerTypesXplatVersion=$(MicrosoftSqlServerTypesXplatVersion)" />
@@ -115,6 +116,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient" Version="$(MicrosoftDataSqlClientVersion)" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="$(MicrosoftIdentityModelProtocolsOpenIdConnectVersion)" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="$(SystemSecurityCryptographyPkcsVersion)" />
   </ItemGroup>
 
