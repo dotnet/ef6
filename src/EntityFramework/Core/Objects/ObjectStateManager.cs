@@ -3860,6 +3860,22 @@ namespace System.Data.Entity.Core.Objects
                                     TransactionManager.EntityBeingReparented =
                                         reference.GetDependentEndOfReferentialConstraint(reference.ReferenceValue.Entity);
                                 }
+                                else if (reference == null)
+                                {
+                                    // The related end being processed is the principal end of the relationship (for
+                                    // example the old principal's collection), so there is no EntityReference to check
+                                    // for reparenting. Check the dependent entity's reference to its principal instead,
+                                    // mirroring PerformAdd, so that a dependent being reparented to a new principal is
+                                    // not cascade-deleted when the stale relationship to the old principal is removed.
+                                    // This matters when the principal entry is processed before the dependent entry.
+                                    var targetReference = relatedEnd.GetOtherEndOfRelationship(entityToDelete) as EntityReference;
+                                    if (targetReference != null
+                                        && IsReparentingReference(entityToDelete, targetReference))
+                                    {
+                                        TransactionManager.EntityBeingReparented =
+                                            targetReference.GetDependentEndOfReferentialConstraint(targetReference.ReferenceValue.Entity);
+                                    }
+                                }
                                 try
                                 {
                                     relatedEnd.Remove(entityToDelete, preserveForeignKey);

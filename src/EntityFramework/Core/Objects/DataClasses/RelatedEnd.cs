@@ -1662,13 +1662,18 @@ namespace System.Data.Entity.Core.Objects.DataClasses
                     // effect to related entities of the "related" entity
                     // We skip this delete/detach if the entity is being reparented (TransactionManager.EntityBeingReparented)
                     // or if the reference is being nulled as part of fixup in a POCO proxy while setting the FK (InFKSetter).
+                    // We also skip it if the entity's navigation property now points to a different owner than this
+                    // related end's owner: the relationship to this owner is stale (for example because fixup for a
+                    // POCO navigation change has not run yet when the old owner is deleted), so cascade-deleting the
+                    // entity would silently delete a row that now belongs to the new owner.
                     if (null != _context
                         && (deleteEntity ||
                             (deleteOwner && CheckCascadeDeleteFlag(_fromEndMember)) ||
                             (applyReferentialConstraints && IsPrincipalEndOfReferentialConstraint()))
                         &&
                         !ReferenceEquals(wrappedEntity.Entity, _context.ObjectStateManager.TransactionManager.EntityBeingReparented)
-                        && !ReferenceEquals(_context.ObjectStateManager.EntityInvokingFKSetter, wrappedEntity.Entity))
+                        && !ReferenceEquals(_context.ObjectStateManager.EntityInvokingFKSetter, wrappedEntity.Entity)
+                        && !IsReparentedAwayFromOwner(wrappedEntity))
                     {
                         //Once related entity is deleted, all relationships involving related entity would be updated
 
@@ -1685,6 +1690,85 @@ namespace System.Data.Entity.Core.Objects.DataClasses
             {
                 OnAssociationChanged(CollectionChangeAction.Remove, wrappedEntity.Entity);
             }
+        }
+
+        // <summary>
+        // Returns true when the entity being removed from this related end no longer belongs to the owner of this
+        // related end because it is being reparented to a different entity. This happens when a navigation property
+        // has been changed to point to a new target but relationship fixup has not yet aligned this related end
+        // (for example when the old principal is deleted before DetectChanges runs for a POCO entity), or while
+        // DetectChanges is aligning a reparenting change detected from the graph or a foreign key. Removing the
+        // stale relationship to the old owner must not cascade-delete the entity in that case.
+        // </summary>
+        private bool IsReparentedAwayFromOwner(IEntityWrapper wrappedEntity)
+        {
+            if (_context == null
+                || wrappedEntity == null
+                || wrappedEntity.Entity == null
+                || _wrappedOwner.Entity == null)
+            {
+                return false;
+            }
+
+            var otherEnd = GetOtherEndOfRelationship(wrappedEntity);
+            if (otherEnd == null)
+            {
+                return false;
+            }
+
+            var transactionManager = _context.ObjectStateManager.TransactionManager;
+
+            if (transactionManager.IsDetectChanges)
+            {
+                Dictionary<RelatedEnd, HashSet<IEntityWrapper>> addedRelationshipsByGraph;
+                HashSet<IEntityWrapper> addedEntities;
+                if (transactionManager.AddedRelationshipsByGraph != null
+                    && transactionManager.AddedRelationshipsByGraph.TryGetValue(wrappedEntity, out addedRelationshipsByGraph)
+                    && addedRelationshipsByGraph.TryGetValue(otherEnd, out addedEntities))
+                {
+                    foreach (var addedEntity in addedEntities)
+                    {
+                        if (addedEntity.Entity != null
+                            && addedEntity.Entity != _wrappedOwner.Entity)
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                Dictionary<RelatedEnd, HashSet<EntityKey>> addedRelationshipsByForeignKey;
+                HashSet<EntityKey> addedKeys;
+                if (transactionManager.AddedRelationshipsByForeignKey != null
+                    && transactionManager.AddedRelationshipsByForeignKey.TryGetValue(wrappedEntity, out addedRelationshipsByForeignKey)
+                    && addedRelationshipsByForeignKey.TryGetValue(otherEnd, out addedKeys))
+                {
+                    var ownerKey = _wrappedOwner.EntityKey;
+                    foreach (var addedKey in addedKeys)
+                    {
+                        // Added foreign keys are permanent keys, so only compare them to a permanent owner key here.
+                        // A temporary owner key is already handled by the graph check above, which compares entities
+                        // by reference.
+                        if (ownerKey != null && !ownerKey.IsTemporary && addedKey != ownerKey)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            if (wrappedEntity.RequiresRelationshipChangeTracking
+                && otherEnd is EntityReference
+                && otherEnd.TargetAccessor.HasProperty)
+            {
+                var value = otherEnd.WrappedOwner.GetNavigationPropertyValue(otherEnd);
+                if (value != null
+                    && value != _wrappedOwner.Entity)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // <summary>
