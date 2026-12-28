@@ -1705,7 +1705,8 @@ namespace System.Data.Entity.Core.Objects.DataClasses
             if (_context == null
                 || wrappedEntity == null
                 || wrappedEntity.Entity == null
-                || _wrappedOwner.Entity == null)
+                || _wrappedOwner.Entity == null
+                || wrappedEntity.RelationshipManager == null)
             {
                 return false;
             }
@@ -1716,9 +1717,12 @@ namespace System.Data.Entity.Core.Objects.DataClasses
                 return false;
             }
 
-            var transactionManager = _context.ObjectStateManager.TransactionManager;
+            var transactionManager = _context.ObjectStateManager == null
+                                         ? null
+                                         : _context.ObjectStateManager.TransactionManager;
 
-            if (transactionManager.IsDetectChanges)
+            if (transactionManager != null
+                && transactionManager.IsDetectChanges)
             {
                 Dictionary<RelatedEnd, HashSet<IEntityWrapper>> addedRelationshipsByGraph;
                 HashSet<IEntityWrapper> addedEntities;
@@ -1732,6 +1736,36 @@ namespace System.Data.Entity.Core.Objects.DataClasses
                             && addedEntity.Entity != _wrappedOwner.Entity)
                         {
                             return true;
+                        }
+                    }
+                }
+
+                // The entity may have been reparented by adding it to a different principal's collection
+                // rather than by changing its own reference navigation property, in which case the added
+                // relationship is recorded against the new principal instead of against this entity.
+                if (otherEnd is EntityReference
+                    && otherEnd.RelationshipNavigation != null
+                    && transactionManager.AddedRelationshipsByGraph != null)
+                {
+                    var reverseNavigation = otherEnd.RelationshipNavigation.Reverse;
+
+                    foreach (var addedByOwner in transactionManager.AddedRelationshipsByGraph)
+                    {
+                        if (addedByOwner.Key.Entity == null
+                            || addedByOwner.Key.Entity == _wrappedOwner.Entity)
+                        {
+                            continue;
+                        }
+
+                        foreach (var addedRelationship in addedByOwner.Value)
+                        {
+                            if (addedRelationship.Key.RelationshipNavigation != null
+                                && addedRelationship.Key.RelationshipNavigation.Equals(reverseNavigation)
+                                && addedRelationship.Value != null
+                                && addedRelationship.Value.Contains(wrappedEntity))
+                            {
+                                return true;
+                            }
                         }
                     }
                 }
@@ -1756,6 +1790,11 @@ namespace System.Data.Entity.Core.Objects.DataClasses
                 }
             }
 
+            if (IsForeignKeyReparentedAwayFromOwner(wrappedEntity, otherEnd))
+            {
+                return true;
+            }
+
             if (wrappedEntity.RequiresRelationshipChangeTracking
                 && otherEnd is EntityReference
                 && otherEnd.TargetAccessor.HasProperty)
@@ -1769,6 +1808,47 @@ namespace System.Data.Entity.Core.Objects.DataClasses
             }
 
             return false;
+        }
+
+        // <summary>
+        // Returns true when the dependent entity's foreign key values have been changed (relative to their
+        // original values) to point at a different principal than the owner of this related end, even though
+        // relationship fixup has not yet aligned this related end. Comparing against the original values
+        // avoids mistaking a stale foreign key (for example when only the navigation property was changed)
+        // for a foreign-key reparenting change.
+        // </summary>
+        private bool IsForeignKeyReparentedAwayFromOwner(IEntityWrapper wrappedEntity, RelatedEnd otherEnd)
+        {
+            if (!(otherEnd is EntityReference)
+                || !otherEnd.IsDependentEndOfReferentialConstraint(checkIdentifying: false)
+                || otherEnd._relationshipSet == null)
+            {
+                return false;
+            }
+
+            var entry = wrappedEntity.ObjectStateEntry;
+            var ownerKey = _wrappedOwner.EntityKey;
+
+            if (entry == null
+                || entry.State == EntityState.Detached
+                || ownerKey == null
+                || ownerKey.IsTemporary)
+            {
+                return false;
+            }
+
+            var constraint = ((AssociationType)otherEnd.RelationMetadata).ReferentialConstraints.First();
+            var principalEntitySet = otherEnd.GetTargetEntitySetFromRelationshipSet();
+
+            var currentKey = ForeignKeyFactory.CreateKeyFromForeignKeyValues(
+                entry, constraint, principalEntitySet, useOriginalValues: false);
+            var originalKey = ForeignKeyFactory.CreateKeyFromForeignKeyValues(
+                entry, constraint, principalEntitySet, useOriginalValues: true);
+
+            return currentKey != null
+                   && currentKey != ownerKey
+                   && (originalKey == null
+                       || currentKey != originalKey);
         }
 
         // <summary>
