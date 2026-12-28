@@ -2750,6 +2750,42 @@ namespace System.Data.Entity.Migrations.Infrastructure
             Assert.Equal(0, operations.Count());
         }
 
+        [MigrationsTheory]
+        public void Should_detect_fk_drop_create_when_navigation_changes_principal_type()
+        {
+            var modelBuilder = new DbModelBuilder();
+
+            modelBuilder.Entity<AlbumReproV1.Photo>()
+                .HasOptional(p => p.Album).WithMany().WillCascadeOnDelete();
+            modelBuilder.Entity<AlbumReproV1.PersonalAlbum>().ToTable("PersonalAlbums");
+
+            var model1 = modelBuilder.Build(ProviderInfo);
+
+            modelBuilder = new DbModelBuilder();
+
+            modelBuilder.Entity<AlbumReproV2.Photo>()
+                .HasOptional(p => p.Album).WithMany().WillCascadeOnDelete();
+            modelBuilder.Entity<AlbumReproV2.SharedAlbum>().ToTable("SharedAlbums");
+
+            var model2 = modelBuilder.Build(ProviderInfo);
+
+            var operations
+                = new EdmModelDiffer().Diff(model1.GetModel(), model2.GetModel());
+
+            var dropForeignKeyOperation = operations.OfType<DropForeignKeyOperation>().Single();
+
+            Assert.Equal("dbo.PersonalAlbums", dropForeignKeyOperation.PrincipalTable);
+            Assert.Equal("dbo.Photos", dropForeignKeyOperation.DependentTable);
+            Assert.Equal("Album_Id", dropForeignKeyOperation.DependentColumns.Single());
+
+            var addForeignKeyOperation = operations.OfType<AddForeignKeyOperation>().Single();
+
+            Assert.Equal("dbo.SharedAlbums", addForeignKeyOperation.PrincipalTable);
+            Assert.Equal("dbo.Photos", addForeignKeyOperation.DependentTable);
+            Assert.Equal("Album_Id", addForeignKeyOperation.DependentColumns.Single());
+            Assert.True(addForeignKeyOperation.CascadeDelete);
+        }
+
         #endregion
 
         #region Changed PKs
@@ -3843,6 +3879,35 @@ namespace System.Data.Entity.Migrations.Infrastructure
         public class Principal
         {
             public int PrincipalId { get; set; }
+        }
+    }
+
+    namespace AlbumReproV1
+    {
+        public class PersonalAlbum
+        {
+            public int Id { get; set; }
+        }
+
+        public class Photo
+        {
+            public int Id { get; set; }
+            public PersonalAlbum Album { get; set; }
+        }
+    }
+
+    namespace AlbumReproV2
+    {
+        public class SharedAlbum
+        {
+            public int Id { get; set; }
+            public string Name { get; set; }
+        }
+
+        public class Photo
+        {
+            public int Id { get; set; }
+            public SharedAlbum Album { get; set; }
         }
     }
 

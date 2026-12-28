@@ -1715,7 +1715,9 @@ namespace System.Data.Entity.Migrations.Infrastructure
                                         rc => rc.Table.EqualsIgnoreCase(targetTable)
                                               && rc.Name.EqualsIgnoreCase(p1.Name)
                                               && rc.NewName.EqualsIgnoreCase(p2.Name)))
-                && referentialConstraint1.PrincipalEnd.DeleteBehavior == referentialConstraint2.PrincipalEnd.DeleteBehavior;
+                && referentialConstraint1.PrincipalEnd.DeleteBehavior == referentialConstraint2.PrincipalEnd.DeleteBehavior
+                && referentialConstraint1.PrincipalEnd.GetEntityType().EdmEquals(
+                    referentialConstraint2.PrincipalEnd.GetEntityType());
         }
 
         private static AddForeignKeyOperation BuildAddForeignKeyOperation(
