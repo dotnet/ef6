@@ -157,12 +157,12 @@ namespace System.Data.Entity.Migrations.Infrastructure
                     .ToList();
 
             var addedForeignKeys
-                = FindAddedForeignKeys(associationTypePairs, renamedColumns)
+                = FindAddedForeignKeys(associationTypePairs, renamedColumns, tablePairs)
                     .Concat(alteredPrimaryKeys.OfType<AddForeignKeyOperation>())
                     .ToList();
 
             var droppedForeignKeys
-                = FindDroppedForeignKeys(associationTypePairs, renamedColumns)
+                = FindDroppedForeignKeys(associationTypePairs, renamedColumns, tablePairs)
                     .Concat(alteredPrimaryKeys.OfType<DropForeignKeyOperation>())
                     .ToList();
 
@@ -1662,32 +1662,36 @@ namespace System.Data.Entity.Migrations.Infrastructure
 
         private IEnumerable<AddForeignKeyOperation> FindAddedForeignKeys(
             ICollection<Tuple<AssociationType, AssociationType>> associationTypePairs,
-            ICollection<RenameColumnOperation> renamedColumns)
+            ICollection<RenameColumnOperation> renamedColumns,
+            ICollection<Tuple<EntitySet, EntitySet>> tablePairs)
         {
             DebugCheck.NotNull(associationTypePairs);
             DebugCheck.NotNull(renamedColumns);
+            DebugCheck.NotNull(tablePairs);
 
             return _target.StoreItemCollection.GetItems<AssociationType>()
                 .Except(associationTypePairs.Select(p => p.Item2))
                 .Concat(
                     associationTypePairs
-                        .Where(at => !DiffAssociations(at.Item1.Constraint, at.Item2.Constraint, renamedColumns))
+                        .Where(at => !DiffAssociations(at.Item1.Constraint, at.Item2.Constraint, renamedColumns, tablePairs))
                         .Select(at => at.Item2))
                 .Select(at => BuildAddForeignKeyOperation(at.Constraint, _target));
         }
 
         private IEnumerable<DropForeignKeyOperation> FindDroppedForeignKeys(
             ICollection<Tuple<AssociationType, AssociationType>> associationTypePairs,
-            ICollection<RenameColumnOperation> renamedColumns)
+            ICollection<RenameColumnOperation> renamedColumns,
+            ICollection<Tuple<EntitySet, EntitySet>> tablePairs)
         {
             DebugCheck.NotNull(associationTypePairs);
             DebugCheck.NotNull(renamedColumns);
+            DebugCheck.NotNull(tablePairs);
 
             return _source.StoreItemCollection.GetItems<AssociationType>()
                 .Except(associationTypePairs.Select(p => p.Item1))
                 .Concat(
                     associationTypePairs
-                        .Where(at => !DiffAssociations(at.Item1.Constraint, at.Item2.Constraint, renamedColumns))
+                        .Where(at => !DiffAssociations(at.Item1.Constraint, at.Item2.Constraint, renamedColumns, tablePairs))
                         .Select(at => at.Item1))
                 .Select(at => BuildDropForeignKeyOperation(at.Constraint, _source));
         }
@@ -1695,16 +1699,26 @@ namespace System.Data.Entity.Migrations.Infrastructure
         private bool DiffAssociations(
             ReferentialConstraint referentialConstraint1,
             ReferentialConstraint referentialConstraint2,
-            ICollection<RenameColumnOperation> renamedColumns)
+            ICollection<RenameColumnOperation> renamedColumns,
+            ICollection<Tuple<EntitySet, EntitySet>> tablePairs)
         {
             DebugCheck.NotNull(referentialConstraint1);
             DebugCheck.NotNull(referentialConstraint2);
             DebugCheck.NotNull(renamedColumns);
+            DebugCheck.NotNull(tablePairs);
 
             var targetTable
                 = GetSchemaQualifiedName(
                     _target.StoreEntityContainer.EntitySets
                         .Single(es => es.ElementType == referentialConstraint2.DependentEnd.GetEntityType()));
+
+            var sourcePrincipalTable
+                = _source.StoreEntityContainer.EntitySets
+                    .Single(es => es.ElementType == referentialConstraint1.PrincipalEnd.GetEntityType());
+
+            var targetPrincipalTable
+                = _target.StoreEntityContainer.EntitySets
+                    .Single(es => es.ElementType == referentialConstraint2.PrincipalEnd.GetEntityType());
 
             return
                 referentialConstraint1.ToProperties
@@ -1716,8 +1730,11 @@ namespace System.Data.Entity.Migrations.Infrastructure
                                               && rc.Name.EqualsIgnoreCase(p1.Name)
                                               && rc.NewName.EqualsIgnoreCase(p2.Name)))
                 && referentialConstraint1.PrincipalEnd.DeleteBehavior == referentialConstraint2.PrincipalEnd.DeleteBehavior
-                && referentialConstraint1.PrincipalEnd.GetEntityType().EdmEquals(
-                    referentialConstraint2.PrincipalEnd.GetEntityType());
+                && (GetSchemaQualifiedName(sourcePrincipalTable).EqualsIgnoreCase(
+                        GetSchemaQualifiedName(targetPrincipalTable))
+                    || tablePairs.Any(
+                        tp => tp.Item1 == sourcePrincipalTable
+                              && tp.Item2 == targetPrincipalTable));
         }
 
         private static AddForeignKeyOperation BuildAddForeignKeyOperation(
